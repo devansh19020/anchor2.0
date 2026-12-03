@@ -1,6 +1,7 @@
 package com.devansh.indexing.embedding;
 
 import java.time.Instant;
+import java.util.List;
 
 import org.springframework.stereotype.Component;
 
@@ -9,10 +10,12 @@ import com.devansh.indexing.model.VectorEmbedding;
 import com.devansh.indexing.properties.GeminiProperties;
 
 import dev.langchain4j.data.embedding.Embedding;
+import dev.langchain4j.data.segment.TextSegment;
 import dev.langchain4j.model.googleai.GoogleAiEmbeddingModel;
 
 @Component
-public class GeminiEmbeddingModel implements EmbeddingModel{
+public class GeminiEmbeddingModel implements EmbeddingModel {
+
     private final GoogleAiEmbeddingModel embeddingModel;
 
     private final GeminiProperties properties;
@@ -28,35 +31,41 @@ public class GeminiEmbeddingModel implements EmbeddingModel{
     }
 
     @Override
-    public void embed(CodeChunk chunk) {
+    public void embedAll(List<CodeChunk> chunks) {
 
-        Embedding embedding =
-                embeddingModel.embed(chunk.getEmbeddingContent())
-                        .content();
+        if (chunks.isEmpty()) {
+            return;
+        }
 
-        chunk.setEmbedding(
+        List<TextSegment> segments = chunks.stream()
+                .map(chunk -> TextSegment.from(chunk.getEmbeddingContent()))
+                .toList();
 
-                VectorEmbedding.builder()
+        List<Embedding> embeddings =
+                embeddingModel.embedAll(segments).content();
 
-                        .vector(
-                                embedding.vector()
-                        )
+        if (embeddings == null || embeddings.size() != chunks.size()) {
+            throw new IllegalStateException(
+                    "Gemini returned "
+                            + (embeddings == null ? 0 : embeddings.size())
+                            + " embeddings for " + chunks.size() + " chunks");
+        }
 
-                        .dimensions(
-                                embedding.vector().length
-                        )
+        Instant now = Instant.now();
 
-                        .model(
-                                properties.getEmbeddingModel()
-                        )
+        for (int i = 0; i < chunks.size(); i++) {
 
-                        .createdAt(
-                                Instant.now()
-                        )
+            float[] vector = embeddings.get(i).vector();
 
-                        .build()
-
-        );
+            chunks.get(i).setEmbedding(
+                    VectorEmbedding.builder()
+                            .vector(vector)
+                            .dimensions(vector.length)
+                            .model(properties.getEmbeddingModel())
+                            .createdAt(now)
+                            .build()
+            );
+        }
 
     }
 

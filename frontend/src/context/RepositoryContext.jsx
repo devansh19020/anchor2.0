@@ -53,21 +53,18 @@ export function RepositoryProvider({ children }) {
     try {
       const data = await repositoryApi.getRepositories();
       setRepositories(data || []);
-      // If selectedRepoId is not in list and list has repos, select first
-      if (data && data.length > 0) {
-        if (!selectedRepoId || !data.some((r) => r.id === selectedRepoId)) {
-          setSelectedRepoId(data[0].id);
-        }
-      } else {
-        setSelectedRepoId(null);
-      }
+      // Keep the current selection if it still exists, otherwise select the first repo
+      setSelectedRepoId((current) => {
+        if (!data || data.length === 0) return null;
+        return current && data.some((r) => r.id === current) ? current : data[0].id;
+      });
     } catch (err) {
       console.error('Failed to fetch repositories:', err);
       setError(err.message || 'Failed to load repositories');
     } finally {
       setLoading(false);
     }
-  }, [isAuthenticated, selectedRepoId]);
+  }, [isAuthenticated]);
 
   useEffect(() => {
     if (isAuthenticated) {
@@ -79,19 +76,35 @@ export function RepositoryProvider({ children }) {
   }, [isAuthenticated, fetchRepositories]);
 
 
-  // Update a single repo in state
+  // Update a single repo in state. Returns the previous state unchanged when
+  // nothing differs, so identical poll results don't trigger re-renders.
   const updateRepoState = useCallback((repoId, updates) => {
-    setRepositories((prev) =>
-      prev.map((r) => (r.id === repoId ? { ...r, ...updates } : r))
-    );
+    setRepositories((prev) => {
+      let changed = false;
+      const next = prev.map((r) => {
+        if (r.id !== repoId) return r;
+        const differs = Object.keys(updates).some((key) => r[key] !== updates[key]);
+        if (!differs) return r;
+        changed = true;
+        return { ...r, ...updates };
+      });
+      return changed ? next : prev;
+    });
+  }, []);
+
+  const stopPollingStatus = useCallback((repoId) => {
+    if (pollTimersRef.current[repoId]) {
+      clearInterval(pollTimersRef.current[repoId]);
+      delete pollTimersRef.current[repoId];
+    }
   }, []);
 
   // Poll status for a specific repository
   const startPollingStatus = useCallback(
     (repoId) => {
-      // Clear existing poll timer for this repo if any
+      // Already polling this repo: keep the existing timer
       if (pollTimersRef.current[repoId]) {
-        clearInterval(pollTimersRef.current[repoId]);
+        return;
       }
 
       const poll = async () => {
@@ -99,53 +112,58 @@ export function RepositoryProvider({ children }) {
           const statusData = await repositoryApi.getRepositoryStatus(repoId);
           const newStatus = statusData.status;
 
+          // Stop polling if terminal state reached
+          if (newStatus === 'READY' || newStatus === 'FAILED') {
+            stopPollingStatus(repoId);
+          }
+
           updateRepoState(repoId, {
             indexingStatus: newStatus,
             statusMessage: statusData.message,
             updatedAt: statusData.updatedAt,
           });
-
-          // Stop polling if terminal state reached
-          if (newStatus === 'READY' || newStatus === 'FAILED') {
-            if (pollTimersRef.current[repoId]) {
-              clearInterval(pollTimersRef.current[repoId]);
-              delete pollTimersRef.current[repoId];
-            }
-          }
         } catch (err) {
           console.warn(`Polling failed for repo ${repoId}`, err);
         }
       };
 
-      // Poll immediately then set interval
-      poll();
+      // Register the timer before the first request so a re-render
+      // in between cannot start a second poller for the same repo
       pollTimersRef.current[repoId] = setInterval(poll, 2500);
+      poll();
     },
-    [updateRepoState]
+    [updateRepoState, stopPollingStatus]
   );
 
-  // Monitor repos needing polling
+  // Start polling repos that are still being processed, and stop polling
+  // repos that finished or are no longer in the list. Only timers whose
+  // repo changed are touched, so a status update does not restart polling.
   useEffect(() => {
-    repositories.forEach((repo) => {
-      const status = repo.indexingStatus;
-      if (status === 'IMPORTING' || status === 'INDEXING') {
-        if (!pollTimersRef.current[repo.id]) {
-          startPollingStatus(repo.id);
-        }
-      } else {
-        if (pollTimersRef.current[repo.id]) {
-          clearInterval(pollTimersRef.current[repo.id]);
-          delete pollTimersRef.current[repo.id];
-        }
+    const pendingIds = new Set(
+      repositories
+        .filter((repo) => repo.indexingStatus === 'IMPORTING' || repo.indexingStatus === 'INDEXING')
+        .map((repo) => repo.id)
+    );
+
+    Object.keys(pollTimersRef.current).forEach((repoId) => {
+      if (!pendingIds.has(repoId)) {
+        stopPollingStatus(repoId);
       }
     });
 
+    pendingIds.forEach((repoId) => startPollingStatus(repoId));
+  }, [repositories, startPollingStatus, stopPollingStatus]);
+
+  // Clear every polling timer when the provider unmounts
+  useEffect(() => {
+    const timers = pollTimersRef.current;
     return () => {
-      // Cleanup all polling timers on unmount
-      Object.values(pollTimersRef.current).forEach(clearInterval);
-      pollTimersRef.current = {};
+      Object.keys(timers).forEach((repoId) => {
+        clearInterval(timers[repoId]);
+        delete timers[repoId];
+      });
     };
-  }, [repositories, startPollingStatus]);
+  }, []);
 
   // Import repository action
   const importRepository = async (url) => {

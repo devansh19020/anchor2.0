@@ -1,8 +1,10 @@
 package com.devansh.ai.vectorstore;
 
 import java.util.List;
+import java.util.Optional;
 
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.HttpClientErrorException;
 
 import com.devansh.ai.dto.chroma.QueryRequest;
 import com.devansh.ai.dto.chroma.QueryResponse;
@@ -45,11 +47,32 @@ public class ChromaVectorStore implements VectorStore {
                         ChromaConstants.QUERY_INCLUDE
                 );
 
-        QueryResponse response =
-                chromaClient.query(
-                        collectionManager.getCollectionId(),
-                        request
-                );
+        Optional<String> collectionId =
+                collectionManager.getCollectionId();
+
+        // No collection yet means nothing has been indexed
+        if (collectionId.isEmpty()) {
+            return List.of();
+        }
+
+        QueryResponse response;
+
+        try {
+            response = chromaClient.query(collectionId.get(), request);
+
+        } catch (HttpClientErrorException.NotFound e) {
+
+            // The collection was deleted or recreated since the id was
+            // cached: resolve it again and retry once
+            collectionManager.invalidate();
+            collectionId = collectionManager.getCollectionId();
+
+            if (collectionId.isEmpty()) {
+                return List.of();
+            }
+
+            response = chromaClient.query(collectionId.get(), request);
+        }
 
         return mapper.map(response);
         }

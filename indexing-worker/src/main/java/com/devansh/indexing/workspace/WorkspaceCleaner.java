@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Comparator;
+import java.util.stream.Stream;
 
 import org.springframework.stereotype.Component;
 
@@ -16,9 +17,10 @@ public class WorkspaceCleaner {
             return;
         }
 
-        try {
+        // try-with-resources: Files.walk holds open directory handles
+        try (Stream<Path> files = Files.walk(path)) {
 
-            Files.walk(path)
+            files
                     .sorted(Comparator.reverseOrder())
                     .forEach(file -> {
 

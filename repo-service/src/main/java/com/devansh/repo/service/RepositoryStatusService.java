@@ -7,6 +7,7 @@ import org.springframework.stereotype.Service;
 
 import com.devansh.repo.dto.RepositoryIndexingStatusResponse;
 import com.devansh.repo.exception.RepositoryAccessDeniedException;
+import com.devansh.repo.exception.RepositoryNotFoundException;
 import com.devansh.repo.model.Repository;
 import com.devansh.repo.repository.RepositoryRepository;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -37,7 +38,7 @@ public class RepositoryStatusService {
         Repository repository = repositoryRepository
                 .findById(repositoryId)
                 .orElseThrow(() ->
-                        new IllegalArgumentException(
+                        new RepositoryNotFoundException(
                                 "Repository not found"));
 
         if (!repository.getUserId().equals(userId)) {

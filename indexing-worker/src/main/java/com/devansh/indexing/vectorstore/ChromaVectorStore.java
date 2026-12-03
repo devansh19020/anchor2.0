@@ -10,6 +10,8 @@ import com.devansh.indexing.model.CodeChunk;
 @Component
 public class ChromaVectorStore implements VectorStore {
 
+    private static final int BATCH_SIZE = 500;
+
     private final ChromaClient chromaClient;
 
     private final ChromaDocumentMapper documentMapper;
@@ -35,21 +37,31 @@ public class ChromaVectorStore implements VectorStore {
             return;
         }
 
-        MappedChromaDocuments mapped =
-                documentMapper.map(chunks);
+        // Chroma rejects requests larger than its max batch size,
+        // so large repositories are written in several requests
+        for (int start = 0; start < chunks.size(); start += BATCH_SIZE) {
 
-        AddEmbeddingsRequest request =
-                AddEmbeddingsRequest.builder()
-                        .ids(mapped.getIds())
-                        .documents(mapped.getDocuments())
-                        .embeddings(mapped.getEmbeddings())
-                        .metadatas(mapped.getMetadatas())
-                        .build();
+            List<CodeChunk> batch = chunks.subList(
+                    start,
+                    Math.min(start + BATCH_SIZE, chunks.size())
+            );
 
-        chromaClient.add(
-                collectionManager.getCollectionId(),
-                request
-        );
+            MappedChromaDocuments mapped =
+                    documentMapper.map(batch);
+
+            AddEmbeddingsRequest request =
+                    AddEmbeddingsRequest.builder()
+                            .ids(mapped.getIds())
+                            .documents(mapped.getDocuments())
+                            .embeddings(mapped.getEmbeddings())
+                            .metadatas(mapped.getMetadatas())
+                            .build();
+
+            chromaClient.add(
+                    collectionManager.getCollectionId(),
+                    request
+            );
+        }
 
     }
 

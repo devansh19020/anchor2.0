@@ -12,6 +12,9 @@ import com.devansh.user.dto.LoginRequest;
 import com.devansh.user.dto.RegisterRequest;
 import com.devansh.user.dto.UserProfileResponse;
 import com.devansh.user.entity.User;
+import com.devansh.user.exception.EmailAlreadyRegisteredException;
+import com.devansh.user.exception.InvalidCredentialsException;
+import com.devansh.user.exception.UserNotFoundException;
 import com.devansh.user.repository.UserRepository;
 import com.devansh.user.security.JwtService;
 
@@ -47,7 +50,7 @@ public class UserService {
         String email = normalizeEmail(request.getEmail());
 
         if (userRepository.existsByEmailIgnoreCase(email)) {
-            throw new IllegalArgumentException(
+            throw new EmailAlreadyRegisteredException(
                     "Email is already registered"
             );
         }
@@ -70,7 +73,7 @@ public class UserService {
             savedUser = userRepository.save(user);
         } catch (DataIntegrityViolationException ex) {
             // A concurrent registration with the same email won the race
-            throw new IllegalArgumentException(
+            throw new EmailAlreadyRegisteredException(
                     "Email is already registered"
             );
         }
@@ -95,7 +98,7 @@ public class UserService {
             // Run BCrypt anyway so unknown emails take as long as wrong passwords
             passwordEncoder.matches(request.getPassword(), dummyPasswordHash);
 
-            throw new IllegalArgumentException(
+            throw new InvalidCredentialsException(
                     "Invalid email or password"
             );
         }
@@ -104,7 +107,7 @@ public class UserService {
                 request.getPassword(),
                 user.getPassword())) {
 
-            throw new IllegalArgumentException(
+            throw new InvalidCredentialsException(
                     "Invalid email or password"
             );
         }
@@ -124,7 +127,7 @@ public class UserService {
         User user = userRepository
                 .findById(userId)
                 .orElseThrow(() ->
-                        new IllegalArgumentException(
+                        new UserNotFoundException(
                                 "User not found"
                         ));
 

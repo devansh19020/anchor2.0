@@ -4,11 +4,15 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.UUID;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClientException;
 
 import com.devansh.indexing.chunking.ChunkingService;
 import com.devansh.indexing.embedding.EmbeddingService;
 import com.devansh.indexing.event.RepositoryImportedEvent;
+import com.devansh.indexing.exception.RepositoryDownloadException;
 import com.devansh.indexing.github.GithubDownloader;
 import com.devansh.indexing.model.IndexingContext;
 import com.devansh.indexing.model.IndexingStatus;
@@ -21,8 +25,14 @@ import com.devansh.indexing.workspace.Workspace;
 import com.devansh.indexing.workspace.WorkspaceCleaner;
 import com.devansh.indexing.workspace.WorkspaceManager;
 
+import dev.langchain4j.exception.LangChain4jException;
+import dev.langchain4j.exception.RateLimitException;
+
 @Service
 public class RepositoryIndexingService {
+
+    private static final Logger log =
+            LoggerFactory.getLogger(RepositoryIndexingService.class);
 
     private final WorkspaceManager workspaceManager;
     private final GithubDownloader githubDownloader;
@@ -89,22 +99,12 @@ public class RepositoryIndexingService {
                         event.getDefaultBranch()
                 );
 
-                System.out.println(
-                        "Repository downloaded successfully: "
-                                + event.getRepositoryUrl()
-                );
-
-                System.out.println(
-                        "ZIP path: "
-                                + workspace
-                                .getRootPath()
-                                .resolve("repository.zip")
-                );
+                log.info("Repository downloaded: {}", event.getRepositoryUrl());
 
                 Path zipPath = workspace.getRootPath().resolve("repository.zip");
                 Path extractedDirectory = zipExtractor.extract(workspace, zipPath);
 
-                System.out.println("Repository extracted successfully.");
+                log.debug("Repository extracted: {}", repositoryId);
 
                 repositoryLayoutManager.normalizeRepository(
                         workspace,
@@ -120,15 +120,11 @@ public class RepositoryIndexingService {
                         "Parsing repository"
                 );
 
-                System.out.println("Repository prepared successfully.");
 
                 List<SourceDocument> documents =
                 repositoryParserService.parseRepository(workspace);
 
-                System.out.println(
-                        "Repository parsed successfully. Documents: "
-                                + documents.size()
-                );
+                log.info("Repository parsed: {} documents", documents.size());
 
                 IndexingContext context = IndexingContext.builder()
                         .workspace(workspace)
@@ -137,9 +133,7 @@ public class RepositoryIndexingService {
 
                 context = chunkingService.chunkDocuments(context);
 
-                System.out.println(
-                        "Chunks created: " + context.getChunks().size()
-                );
+                log.info("Chunks created: {}", context.getChunks().size());
 
                 context = embeddingService.generateEmbeddings(context);
 
@@ -149,29 +143,54 @@ public class RepositoryIndexingService {
                         "Storing vectors"
                 );
 
-                System.out.println("Embedding generation completed.");
+                log.info("Embedding generation completed");
 
                 vectorStore.store(context.getChunks());
 
-                System.out.println("Chunks stored in ChromaDB.");
-
-                System.out.println(
-                        "Total vectors in collection: " + vectorStore.count()
-                );
+                log.info("Chunks stored in ChromaDB for repository {}", repositoryId);
                 indexingStatusService.updateStatus(
                         repositoryId,
                         IndexingStatus.READY,
                         "Indexing completed"
                 );
         } catch (Exception e) {
+                log.error("Indexing failed for repository {}", repositoryId, e);
+
                 indexingStatusService.updateStatus(
                         repositoryId,
                         IndexingStatus.FAILED,
-                        "Indexing failed"
+                        failureReason(e)
                 );
 
                 throw e;
         }
+    }
+
+    /**
+     * A message safe to show users: known failures keep their message,
+     * anything else gets a generic one so internal details (file paths,
+     * stack traces) stay in the logs.
+     */
+    private static String failureReason(Exception e) {
+
+        if (e instanceof RepositoryDownloadException) {
+            return "Indexing failed: " + e.getMessage();
+        }
+
+        if (e instanceof RateLimitException) {
+            return "Indexing failed: the embedding service rate limit was "
+                    + "exceeded. Try again later.";
+        }
+
+        if (e instanceof LangChain4jException) {
+            return "Indexing failed: the embedding service returned an error.";
+        }
+
+        if (e instanceof RestClientException) {
+            return "Indexing failed: the vector store could not be reached.";
+        }
+
+        return "Indexing failed due to an internal error.";
     }
 
 }

@@ -73,6 +73,7 @@ export function ChatInput({ onSendMessage, disabled = false, loading = false, er
           value={question}
           onChange={handleTextareaChange}
           onKeyDown={handleKeyDown}
+          maxLength={2000}
           placeholder={
             disabled
               ? 'AI chat is locked until repository indexing reaches READY status...'

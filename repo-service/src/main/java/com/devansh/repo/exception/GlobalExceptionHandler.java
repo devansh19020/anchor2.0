@@ -1,72 +1,105 @@
 package com.devansh.repo.exception;
 
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.context.request.WebRequest;
+import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
+/**
+ * Returns every error as an RFC 7807 ProblemDetail. Spring MVC exceptions
+ * (missing headers, malformed JSON, bad path variables, ...) are handled by
+ * the base class.
+ */
 @RestControllerAdvice
-public class GlobalExceptionHandler {
+public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
+
+    private static final Logger log =
+            LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
     @ExceptionHandler(RepositoryNotFoundException.class)
-    public ResponseEntity<String> handleRepositoryNotFound(
-            RepositoryNotFoundException ex
-    ) {
+    public ProblemDetail handleRepositoryNotFound(
+            RepositoryNotFoundException ex) {
 
-        return ResponseEntity
-                .status(HttpStatus.NOT_FOUND)
-                .body(ex.getMessage());
+        return ProblemDetail.forStatusAndDetail(
+                HttpStatus.NOT_FOUND, ex.getMessage());
+    }
+
+    @ExceptionHandler(RepositoryAccessDeniedException.class)
+    public ProblemDetail handleAccessDenied(
+            RepositoryAccessDeniedException ex) {
+
+        return ProblemDetail.forStatusAndDetail(
+                HttpStatus.FORBIDDEN, ex.getMessage());
+    }
+
+    @ExceptionHandler(GithubApiException.class)
+    public ProblemDetail handleGithubApi(GithubApiException ex) {
+
+        log.warn("GitHub API failure: {}", ex.getMessage(), ex.getCause());
+
+        return ProblemDetail.forStatusAndDetail(
+                ex.getStatus(), ex.getMessage());
     }
 
     @ExceptionHandler(IllegalArgumentException.class)
-    public ResponseEntity<String> handleIllegalArgument(
-            IllegalArgumentException ex
-    ) {
+    public ProblemDetail handleIllegalArgument(IllegalArgumentException ex) {
 
-        return ResponseEntity
-                .badRequest()
-                .body(ex.getMessage());
+        return ProblemDetail.forStatusAndDetail(
+                HttpStatus.BAD_REQUEST, ex.getMessage());
     }
 
-    @ExceptionHandler(MethodArgumentNotValidException.class)
-    public ResponseEntity<Map<String, String>> handleValidation(
-            MethodArgumentNotValidException ex
-    ) {
+    @ExceptionHandler(Exception.class)
+    public ProblemDetail handleUnexpected(Exception ex) {
 
-        Map<String, String> errors = new HashMap<>();
+        log.error("Unhandled exception", ex);
+
+        return ProblemDetail.forStatusAndDetail(
+                HttpStatus.INTERNAL_SERVER_ERROR, "Internal server error");
+    }
+
+    @Override
+    protected ResponseEntity<Object> handleMethodArgumentNotValid(
+            MethodArgumentNotValidException ex,
+            HttpHeaders headers,
+            HttpStatusCode status,
+            WebRequest request) {
+
+        Map<String, String> errors = new LinkedHashMap<>();
 
         ex.getBindingResult()
                 .getFieldErrors()
-                .forEach(error -> errors.put(
+                .forEach(error -> errors.putIfAbsent(
                         error.getField(),
                         error.getDefaultMessage()
                 ));
 
-        return ResponseEntity
-                .badRequest()
-                .body(errors);
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.BAD_REQUEST, validationSummary(errors));
+
+        problem.setProperty("errors", errors);
+
+        return ResponseEntity.badRequest().body(problem);
     }
 
-    @ExceptionHandler(Exception.class)
-    public ResponseEntity<String> handleGenericException(
-            Exception ex
-    ) {
+    private static String validationSummary(Map<String, String> errors) {
 
-        return ResponseEntity
-                .status(HttpStatus.INTERNAL_SERVER_ERROR)
-                .body("Internal server error");
-    }
-
-    @ExceptionHandler(RepositoryAccessDeniedException.class)
-    public ResponseEntity<Map<String, String>> handleAccessDenied(
-                RepositoryAccessDeniedException ex) {
-
-        return ResponseEntity
-                .status(HttpStatus.FORBIDDEN)
-                .body(Map.of("error", ex.getMessage()));
+        if (errors.isEmpty()) {
+            return "Invalid request";
         }
+
+        Map.Entry<String, String> first = errors.entrySet().iterator().next();
+
+        return first.getKey() + " " + first.getValue();
+    }
 }

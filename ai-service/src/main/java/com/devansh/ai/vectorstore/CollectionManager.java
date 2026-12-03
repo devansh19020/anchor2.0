@@ -1,25 +1,31 @@
 package com.devansh.ai.vectorstore;
 
+import java.util.Optional;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.HttpClientErrorException;
 
 import com.devansh.ai.dto.chroma.CreateCollectionResponse;
 import com.devansh.ai.properties.ChromaProperties;
 
-import jakarta.annotation.PostConstruct;
-
+/**
+ * Resolves the Chroma collection id lazily. The indexing worker creates the
+ * collection, so it may not exist yet when ai-service starts; resolving on
+ * first use lets ai-service start in any order.
+ */
 @Component
 public class CollectionManager {
+
+    private static final Logger log =
+        LoggerFactory.getLogger(CollectionManager.class);
 
     private final ChromaClient chromaClient;
 
     private final ChromaProperties properties;
 
-    private static final Logger log =
-        LoggerFactory.getLogger(CollectionManager.class);
-
-    private String collectionId;
+    private volatile String collectionId;
 
     public CollectionManager(
             ChromaClient chromaClient,
@@ -29,35 +35,47 @@ public class CollectionManager {
         this.properties = properties;
     }
 
-    @PostConstruct
-    public void initialize() {
+    /**
+     * Returns the collection id, or empty if the collection does not exist
+     * yet (nothing has been indexed).
+     */
+    public Optional<String> getCollectionId() {
 
-        CreateCollectionResponse response =
-                chromaClient.getCollection(
-                        properties.getCollection().getName()
-                );
+        String cached = collectionId;
 
-        this.collectionId = response.getId();
+        if (cached != null) {
+            return Optional.of(cached);
+        }
 
-        log.info(
-                "Chroma collection retrieved: {} ({})",
-                properties.getCollection().getName(),
-                collectionId
-        );
+        String name = properties.getCollection().getName();
+
+        try {
+            CreateCollectionResponse response =
+                    chromaClient.getCollection(name);
+
+            collectionId = response.getId();
+
+            log.info(
+                    "Chroma collection resolved: {} ({})",
+                    name,
+                    collectionId
+            );
+
+            return Optional.of(collectionId);
+
+        } catch (HttpClientErrorException.NotFound e) {
+
+            log.warn("Chroma collection {} does not exist yet", name);
+
+            return Optional.empty();
+        }
     }
 
-    public String getCollectionId() {
-        return collectionId;
-    }
-
-    public void recreateCollection() {
-
-        chromaClient.deleteCollection(
-                properties.getCollection().getName()
-        );
-
-        initialize();
-
+    /**
+     * Forgets the cached id, e.g. after the collection was recreated.
+     */
+    public void invalidate() {
+        collectionId = null;
     }
 
 }

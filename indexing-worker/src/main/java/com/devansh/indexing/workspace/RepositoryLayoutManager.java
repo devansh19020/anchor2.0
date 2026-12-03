@@ -3,6 +3,8 @@ package com.devansh.indexing.workspace;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.stream.Stream;
 
 import org.springframework.stereotype.Component;
 
@@ -21,34 +23,32 @@ public class RepositoryLayoutManager {
 
             Files.createDirectories(sourceDirectory);
 
-            Path githubRoot =
-                    Files.list(extractionDirectory)
-                            .filter(Files::isDirectory)
-                            .findFirst()
-                            .orElseThrow(() ->
-                                    new RuntimeException(
-                                            "Repository root not found."
-                                    ));
+            Path githubRoot;
 
-            Files.list(githubRoot)
-                    .forEach(path -> {
+            try (Stream<Path> entries = Files.list(extractionDirectory)) {
+                githubRoot = entries
+                        .filter(Files::isDirectory)
+                        .findFirst()
+                        .orElseThrow(() ->
+                                new RuntimeException(
+                                        "Repository root not found."
+                                ));
+            }
 
-                        try {
+            List<Path> topLevelEntries;
 
-                            Files.move(
-                                    path,
-                                    sourceDirectory.resolve(
-                                            path.getFileName()
-                                    )
-                            );
+            try (Stream<Path> entries = Files.list(githubRoot)) {
+                topLevelEntries = entries.toList();
+            }
 
-                        } catch (IOException ex) {
-
-                            throw new RuntimeException(ex);
-
-                        }
-
-                    });
+            for (Path path : topLevelEntries) {
+                Files.move(
+                        path,
+                        sourceDirectory.resolve(
+                                path.getFileName()
+                        )
+                );
+            }
 
             return sourceDirectory;
 

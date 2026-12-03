@@ -1,9 +1,13 @@
 package com.devansh.indexing.parser;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Locale;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.springframework.stereotype.Component;
 
@@ -14,6 +18,9 @@ import com.devansh.indexing.model.SourceFile;
 @Component
 public class DefaultCodeParser implements CodeParser {
 
+    private static final Pattern PACKAGE_DECLARATION =
+            Pattern.compile("^\\s*package\\s+([\\w.]+)\\s*;?\\s*$");
+
     @Override
     public SourceDocument parse(
             UUID workspaceId,
@@ -21,7 +28,12 @@ public class DefaultCodeParser implements CodeParser {
             Path file
     ) throws IOException {
 
-        String content = Files.readString(file);
+        // Decode leniently: invalid UTF-8 bytes become U+FFFD instead of
+        // throwing MalformedInputException and failing the whole repository.
+        String content = new String(
+                Files.readAllBytes(file),
+                StandardCharsets.UTF_8
+        );
 
         String fileName = file.getFileName().toString();
 
@@ -43,7 +55,10 @@ public class DefaultCodeParser implements CodeParser {
                 .build();
     }
 
-    private Language detectLanguage(String fileName) {
+    private Language detectLanguage(String originalFileName) {
+
+        // Match RepositoryParserService.isSupportedFile, which is case-insensitive
+        String fileName = originalFileName.toLowerCase(Locale.ROOT);
 
         if (fileName.endsWith(".java")) return Language.JAVA;
 
@@ -69,15 +84,10 @@ public class DefaultCodeParser implements CodeParser {
 
         for (String line : content.split("\n")) {
 
-            line = line.trim();
+            Matcher matcher = PACKAGE_DECLARATION.matcher(line);
 
-            if (line.startsWith("package ")) {
-
-                return line
-                        .replace("package", "")
-                        .replace(";", "")
-                        .trim();
-
+            if (matcher.matches()) {
+                return matcher.group(1);
             }
 
         }

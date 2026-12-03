@@ -55,7 +55,8 @@ export async function apiRequest(endpoint, options = {}) {
 
     let responseData = null;
     const contentType = response.headers.get('content-type');
-    if (contentType && contentType.includes('application/json')) {
+    // Error responses are RFC 7807 ProblemDetail (application/problem+json)
+    if (contentType && (contentType.includes('application/json') || contentType.includes('application/problem+json'))) {
       responseData = await response.json();
     } else {
       const text = await response.text();
@@ -64,6 +65,7 @@ export async function apiRequest(endpoint, options = {}) {
 
     if (!response.ok) {
       const errorMessage =
+        (responseData && responseData.detail) ||
         (responseData && responseData.message) ||
         (responseData && responseData.error) ||
         `Request failed with status ${response.status}`;

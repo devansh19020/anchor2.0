@@ -18,6 +18,17 @@ public class FixedSizeChunkingStrategy implements ChunkingStrategy {
         public FixedSizeChunkingStrategy(
                 ChunkingProperties properties
         ) {
+        // overlap >= chunkSize would never advance start and loop forever
+        if (properties.getChunkSize() <= 0
+                || properties.getOverlap() < 0
+                || properties.getOverlap() >= properties.getChunkSize()) {
+            throw new IllegalStateException(
+                    "Invalid chunking config: chunk-size must be > 0 and "
+                            + "0 <= overlap < chunk-size (got chunk-size="
+                            + properties.getChunkSize() + ", overlap="
+                            + properties.getOverlap() + ")");
+        }
+
         this.properties = properties;
         }
 

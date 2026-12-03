@@ -1,7 +1,9 @@
 package com.devansh.user.service;
 
+import java.util.Locale;
 import java.util.UUID;
 
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
@@ -19,6 +21,7 @@ public class UserService {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
+    private final String dummyPasswordHash;
 
     public UserService(
             UserRepository userRepository,
@@ -28,11 +31,22 @@ public class UserService {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
+        this.dummyPasswordHash = passwordEncoder.encode(
+                UUID.randomUUID().toString()
+        );
+    }
+
+    private static String normalizeEmail(String email) {
+        return email == null
+                ? null
+                : email.trim().toLowerCase(Locale.ROOT);
     }
 
     public AuthResponse register(RegisterRequest request) {
 
-        if (userRepository.existsByEmail(request.getEmail())) {
+        String email = normalizeEmail(request.getEmail());
+
+        if (userRepository.existsByEmailIgnoreCase(email)) {
             throw new IllegalArgumentException(
                     "Email is already registered"
             );
@@ -41,7 +55,7 @@ public class UserService {
         User user = new User();
 
         user.setName(request.getName());
-        user.setEmail(request.getEmail());
+        user.setEmail(email);
 
         // Never store the raw password
         user.setPassword(
@@ -50,7 +64,16 @@ public class UserService {
 
         user.setRole("USER");
 
-        User savedUser = userRepository.save(user);
+        User savedUser;
+
+        try {
+            savedUser = userRepository.save(user);
+        } catch (DataIntegrityViolationException ex) {
+            // A concurrent registration with the same email won the race
+            throw new IllegalArgumentException(
+                    "Email is already registered"
+            );
+        }
 
         String token = jwtService.generateToken(savedUser);
 
@@ -65,11 +88,17 @@ public class UserService {
     public AuthResponse login(LoginRequest request) {
 
         User user = userRepository
-                .findByEmail(request.getEmail())
-                .orElseThrow(() ->
-                        new IllegalArgumentException(
-                                "Invalid email or password"
-                        ));
+                .findByEmailIgnoreCase(normalizeEmail(request.getEmail()))
+                .orElse(null);
+
+        if (user == null) {
+            // Run BCrypt anyway so unknown emails take as long as wrong passwords
+            passwordEncoder.matches(request.getPassword(), dummyPasswordHash);
+
+            throw new IllegalArgumentException(
+                    "Invalid email or password"
+            );
+        }
 
         if (!passwordEncoder.matches(
                 request.getPassword(),

@@ -27,9 +27,17 @@ public class JwtAuthenticationFilter implements GlobalFilter {
                 .getURI()
                 .getPath();
 
-        // Public endpoints
+        // Public endpoints: still drop any client-supplied identity headers
         if (isPublicEndpoint(path)) {
-            return chain.filter(exchange);
+            return chain.filter(
+                    exchange.mutate()
+                            .request(request -> request
+                                    .headers(headers -> {
+                                        headers.remove("X-User-Id");
+                                        headers.remove("X-User-Role");
+                                    }))
+                            .build()
+            );
         }
 
         String authHeader = exchange.getRequest()

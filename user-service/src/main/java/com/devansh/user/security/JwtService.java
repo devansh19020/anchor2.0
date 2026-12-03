@@ -13,6 +13,8 @@ import java.util.Date;
 @Service
 public class JwtService {
 
+    private static final int MIN_SECRET_BYTES = 32;
+
     private final SecretKey secretKey;
     private final long expiration;
 
@@ -20,9 +22,17 @@ public class JwtService {
             @Value("${jwt.secret}") String secret,
             @Value("${jwt.expiration}") long expiration) {
 
-        this.secretKey = Keys.hmacShaKeyFor(
-                secret.getBytes(StandardCharsets.UTF_8)
-        );
+        byte[] secretBytes = secret == null
+                ? new byte[0]
+                : secret.getBytes(StandardCharsets.UTF_8);
+
+        if (secretBytes.length < MIN_SECRET_BYTES) {
+            throw new IllegalStateException(
+                    "JWT_SECRET must be set and at least "
+                            + MIN_SECRET_BYTES + " bytes long");
+        }
+
+        this.secretKey = Keys.hmacShaKeyFor(secretBytes);
 
         this.expiration = expiration;
     }

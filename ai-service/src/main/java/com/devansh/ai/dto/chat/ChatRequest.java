@@ -1,13 +1,19 @@
 package com.devansh.ai.dto.chat;
 
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 
 public class ChatRequest {
 
     @NotBlank
+    @Size(max = 2000)
     private String question;
 
     @NotBlank
+    @Pattern(
+            regexp = "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+            message = "must be a valid UUID")
     private String workspaceId;
 
     // Default constructor

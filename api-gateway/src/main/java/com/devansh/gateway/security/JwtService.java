@@ -16,10 +16,20 @@ public class JwtService {
 
     private final SecretKey secretKey;
 
+    private static final int MIN_SECRET_BYTES = 32;
+
     public JwtService(@Value("${jwt.secret}") String secret) {
-        this.secretKey = Keys.hmacShaKeyFor(
-                secret.getBytes(StandardCharsets.UTF_8)
-        );
+        byte[] secretBytes = secret == null
+                ? new byte[0]
+                : secret.getBytes(StandardCharsets.UTF_8);
+
+        if (secretBytes.length < MIN_SECRET_BYTES) {
+            throw new IllegalStateException(
+                    "JWT_SECRET must be set and at least "
+                            + MIN_SECRET_BYTES + " bytes long");
+        }
+
+        this.secretKey = Keys.hmacShaKeyFor(secretBytes);
     }
 
     public Claims extractClaims(String token) {

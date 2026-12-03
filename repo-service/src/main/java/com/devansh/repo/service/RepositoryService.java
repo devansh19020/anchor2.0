@@ -74,6 +74,18 @@ public class RepositoryService {
                 );
 
         /*
+         * Only public repositories are supported. The server's GitHub token
+         * may see private repositories, which other users must not access.
+         */
+        if (githubRepository == null
+                || githubRepository.isPrivateRepository()) {
+
+            throw new IllegalArgumentException(
+                    "Only public GitHub repositories can be imported"
+            );
+        }
+
+        /*
          * 4. Create isolated workspace ID
          */
         UUID workspaceId = UUID.randomUUID();

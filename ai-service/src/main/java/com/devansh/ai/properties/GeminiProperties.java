@@ -11,6 +11,20 @@ public class GeminiProperties {
 
     private String chatModel;
 
+    /**
+     * Gemini task type for query embeddings, e.g. RETRIEVAL_QUERY. Leave
+     * empty to send none. Pairs with the worker's document task type.
+     */
+    private String queryTaskType;
+
+    public String getQueryTaskType() {
+        return queryTaskType;
+    }
+
+    public void setQueryTaskType(String queryTaskType) {
+        this.queryTaskType = queryTaskType;
+    }
+
     public String getApiKey() {
         return apiKey;
     }

@@ -1,73 +1,86 @@
 package com.devansh.repo.service;
 
+import java.time.Instant;
 import java.util.UUID;
 
-import org.springframework.data.redis.core.StringRedisTemplate;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.devansh.repo.dto.RepositoryIndexingStatusResponse;
-import com.devansh.repo.exception.RepositoryAccessDeniedException;
-import com.devansh.repo.exception.RepositoryNotFoundException;
+import com.devansh.repo.event.IndexingStatusEvent;
+import com.devansh.repo.model.IndexingStatus;
 import com.devansh.repo.model.Repository;
 import com.devansh.repo.repository.RepositoryRepository;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 
+/**
+ * Indexing status lives in Postgres. The worker reports progress through
+ * Kafka status events, applied here; the API reads the stored value.
+ */
 @Service
 public class RepositoryStatusService {
 
-    private static final String KEY_PREFIX = "anchor:indexing:";
+    private static final Logger log =
+            LoggerFactory.getLogger(RepositoryStatusService.class);
 
     private final RepositoryRepository repositoryRepository;
-    private final StringRedisTemplate redisTemplate;
-    private final ObjectMapper objectMapper;
+    private final RepositoryAccess repositoryAccess;
 
     public RepositoryStatusService(
             RepositoryRepository repositoryRepository,
-            StringRedisTemplate redisTemplate,
-            ObjectMapper objectMapper) {
+            RepositoryAccess repositoryAccess) {
         this.repositoryRepository = repositoryRepository;
-        this.redisTemplate = redisTemplate;
-        this.objectMapper = objectMapper;
+        this.repositoryAccess = repositoryAccess;
     }
 
-    public RepositoryIndexingStatusResponse getStatus(
-            UUID repositoryId,
-            UUID userId) {
+    @Transactional(readOnly = true)
+    public RepositoryIndexingStatusResponse getStatus(UUID repositoryId, UUID userId) {
 
-        Repository repository = repositoryRepository
-                .findById(repositoryId)
-                .orElseThrow(() ->
-                        new RepositoryNotFoundException(
-                                "Repository not found"));
+        Repository repository = repositoryAccess.findOwned(repositoryId, userId);
 
-        if (!repository.getUserId().equals(userId)) {
-            throw new RepositoryAccessDeniedException(
-                        "You do not have access to this repository"
-                );
-        }
+        return new RepositoryIndexingStatusResponse(
+                repository.getId(),
+                repository.getIndexingStatus().name(),
+                repository.getStatusMessage(),
+                repository.getStatusUpdatedAt()
+        );
+    }
 
-        String json = redisTemplate.opsForValue()
-                .get(KEY_PREFIX + repositoryId);
+    /**
+     * Stores a status reported by the worker. Updates from an older indexing
+     * run, out-of-order updates and updates for deleted repositories are
+     * ignored.
+     */
+    @Transactional
+    public void applyWorkerStatus(IndexingStatusEvent event) {
 
-        // The worker may not have processed the Kafka event yet.
-        if (json == null) {
-            return new RepositoryIndexingStatusResponse(
-                    repositoryId,
-                    repository.getIndexingStatus(),
-                    "Waiting for indexing worker",
-                    null
-            );
-        }
+        IndexingStatus status;
 
         try {
-            return objectMapper.readValue(
-                    json,
-                    RepositoryIndexingStatusResponse.class
-            );
-        } catch (JsonProcessingException e) {
-            throw new IllegalStateException(
-                    "Failed to read repository indexing status", e);
+            status = IndexingStatus.valueOf(event.status());
+        } catch (IllegalArgumentException | NullPointerException e) {
+            log.warn("Ignoring status event with unknown status: {}", event);
+            return;
         }
+
+        int updated = repositoryRepository.applyWorkerStatus(
+                event.repositoryId(),
+                event.generation(),
+                status,
+                truncate(event.message()),
+                event.updatedAt() == null ? Instant.now() : event.updatedAt()
+        );
+
+        if (updated == 0) {
+            log.debug("Ignored stale status {} for repository {} (generation {})",
+                    status, event.repositoryId(), event.generation());
+        }
+    }
+
+    private static String truncate(String message) {
+        return message == null || message.length() <= 1000
+                ? message
+                : message.substring(0, 1000);
     }
 }

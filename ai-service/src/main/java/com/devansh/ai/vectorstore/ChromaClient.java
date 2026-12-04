@@ -72,21 +72,4 @@ public class ChromaClient {
                 .body(CreateCollectionResponse.class);
         }
 
-        public void deleteCollection(String collectionName) {
-
-        restClient.delete()
-
-                .uri(
-                        "/api/v2/tenants/{tenant}/databases/{database}/collections/{collectionName}",
-                        ChromaConstants.DEFAULT_TENANT,
-                        ChromaConstants.DEFAULT_DATABASE,
-                        collectionName
-                )
-
-                .retrieve()
-
-                .toBodilessEntity();
-
-        }
-
 }

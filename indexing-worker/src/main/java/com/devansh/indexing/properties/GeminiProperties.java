@@ -9,7 +9,12 @@ public class GeminiProperties {
 
     private String embeddingModel;
 
-    private String chatModel;
+
+    /**
+     * Gemini task type for document embeddings, e.g. RETRIEVAL_DOCUMENT.
+     * Leave empty to send none. Must pair with ai-service's query task type.
+     */
+    private String documentTaskType;
 
     public String getApiKey() {
         return apiKey;
@@ -27,12 +32,13 @@ public class GeminiProperties {
         this.embeddingModel = embeddingModel;
     }
 
-    public String getChatModel() {
-        return chatModel;
+    public String getDocumentTaskType() {
+        return documentTaskType;
     }
 
-    public void setChatModel(String chatModel) {
-        this.chatModel = chatModel;
+    public void setDocumentTaskType(String documentTaskType) {
+        this.documentTaskType = documentTaskType;
     }
+
 
 }

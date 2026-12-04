@@ -2,38 +2,39 @@ package com.devansh.indexing.model;
 
 import java.util.UUID;
 
+/**
+ * One embedded unit of a source file: a contiguous range of lines.
+ */
 public class CodeChunk {
 
-    private UUID id;
+    private String id;
     private UUID workspaceId;
     private SourceFile sourceFile;
     private String content;
     private int chunkIndex;
-    private int startOffset;
-    private int endOffset;
+    private int startLine;
+    private int endLine;
+    private String symbol;
     private VectorEmbedding embedding;
     private String embeddingContent;
 
-    // Default constructor
     public CodeChunk() {
     }
 
-    // Private constructor for Builder
     private CodeChunk(Builder builder) {
         this.id = builder.id;
         this.workspaceId = builder.workspaceId;
         this.sourceFile = builder.sourceFile;
         this.content = builder.content;
         this.chunkIndex = builder.chunkIndex;
-        this.startOffset = builder.startOffset;
-        this.endOffset = builder.endOffset;
+        this.startLine = builder.startLine;
+        this.endLine = builder.endLine;
+        this.symbol = builder.symbol;
         this.embedding = builder.embedding;
         this.embeddingContent = builder.embeddingContent;
     }
 
-    // --- Getters ---
-
-    public UUID getId() {
+    public String getId() {
         return id;
     }
 
@@ -53,12 +54,19 @@ public class CodeChunk {
         return chunkIndex;
     }
 
-    public int getStartOffset() {
-        return startOffset;
+    /** First line of the chunk, 1-based. */
+    public int getStartLine() {
+        return startLine;
     }
 
-    public int getEndOffset() {
-        return endOffset;
+    /** Last line of the chunk, 1-based and inclusive. */
+    public int getEndLine() {
+        return endLine;
+    }
+
+    /** Class, method or heading the chunk belongs to; may be null. */
+    public String getSymbol() {
+        return symbol;
     }
 
     public VectorEmbedding getEmbedding() {
@@ -69,36 +77,6 @@ public class CodeChunk {
         return embeddingContent;
     }
 
-    // --- Setters ---
-
-    public void setId(UUID id) {
-        this.id = id;
-    }
-
-    public void setWorkspaceId(UUID workspaceId) {
-        this.workspaceId = workspaceId;
-    }
-
-    public void setSourceFile(SourceFile sourceFile) {
-        this.sourceFile = sourceFile;
-    }
-
-    public void setContent(String content) {
-        this.content = content;
-    }
-
-    public void setChunkIndex(int chunkIndex) {
-        this.chunkIndex = chunkIndex;
-    }
-
-    public void setStartOffset(int startOffset) {
-        this.startOffset = startOffset;
-    }
-
-    public void setEndOffset(int endOffset) {
-        this.endOffset = endOffset;
-    }
-
     public void setEmbedding(VectorEmbedding embedding) {
         this.embedding = embedding;
     }
@@ -107,26 +85,25 @@ public class CodeChunk {
         this.embeddingContent = embeddingContent;
     }
 
-    // --- Builder ---
-
     public static Builder builder() {
         return new Builder();
     }
 
     public static class Builder {
-        private UUID id;
+        private String id;
         private UUID workspaceId;
         private SourceFile sourceFile;
         private String content;
         private int chunkIndex;
-        private int startOffset;
-        private int endOffset;
+        private int startLine;
+        private int endLine;
+        private String symbol;
         private VectorEmbedding embedding;
         private String embeddingContent;
 
         private Builder() {}
 
-        public Builder id(UUID id) {
+        public Builder id(String id) {
             this.id = id;
             return this;
         }
@@ -151,13 +128,18 @@ public class CodeChunk {
             return this;
         }
 
-        public Builder startOffset(int startOffset) {
-            this.startOffset = startOffset;
+        public Builder startLine(int startLine) {
+            this.startLine = startLine;
             return this;
         }
 
-        public Builder endOffset(int endOffset) {
-            this.endOffset = endOffset;
+        public Builder endLine(int endLine) {
+            this.endLine = endLine;
+            return this;
+        }
+
+        public Builder symbol(String symbol) {
+            this.symbol = symbol;
             return this;
         }
 

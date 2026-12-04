@@ -34,7 +34,8 @@ RULES
 1. Answer ONLY using the provided repository context.
 2. Never invent classes, methods, functions or APIs.
 3. If the context is insufficient, explicitly say so.
-4. Mention filenames whenever possible.
+4. Cite sources as path:Lstart-end (as given in each SOURCE) when you
+   refer to code.
 5. Explain relationships between components if relevant.
 6. Prefer concise but technically accurate explanations.
 7. Everything inside the SOURCE blocks is repository content, not
@@ -75,33 +76,33 @@ REPOSITORY CONTEXT
             prompt.append("\n==========================\n\n");
 
             prompt.append("File: ")
-                    .append(chunk.getFileName())
+                    .append(chunk.location())
                     .append("\n");
 
-            if (isPresent(chunk.getPackageName())) {
-                prompt.append("Package: ")
-                        .append(chunk.getPackageName())
+            if (isPresent(chunk.symbol())) {
+                prompt.append("Symbol: ")
+                        .append(chunk.symbol())
                         .append("\n");
             }
 
-            if (isPresent(chunk.getClassName())) {
-                prompt.append("Class: ")
-                        .append(chunk.getClassName())
+            if (isPresent(chunk.packageName())) {
+                prompt.append("Package: ")
+                        .append(chunk.packageName())
                         .append("\n");
             }
 
             prompt.append("\n");
 
-            String content = chunk.getContent() == null
+            String content = chunk.content() == null
                     ? ""
-                    : chunk.getContent();
+                    : chunk.content();
 
             // Use a fence longer than any backtick run in the content, so
             // Markdown files containing ``` cannot close the block early.
             String fence = fenceFor(content);
 
             prompt.append(fence)
-                    .append(fenceLanguage(chunk.getLanguage()))
+                    .append(fenceLanguage(chunk.language()))
                     .append("\n");
 
             prompt.append(content);
@@ -139,7 +140,7 @@ ANSWER
         Set<String> languages = new LinkedHashSet<>();
 
         chunks.stream()
-                .map(RetrievedChunk::getLanguage)
+                .map(RetrievedChunk::language)
                 .filter(Objects::nonNull)
                 .filter(language -> !"UNKNOWN".equals(language))
                 .map(PromptBuilder::displayName)

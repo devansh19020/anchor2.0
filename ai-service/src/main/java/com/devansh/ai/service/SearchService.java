@@ -48,7 +48,7 @@ public class SearchService {
                 );
 
         return results.stream()
-                .filter(chunk -> chunk.getScore() >= properties.minimumScore())
+                .filter(chunk -> chunk.score() >= properties.minimumScore())
                 .toList();
 
         }

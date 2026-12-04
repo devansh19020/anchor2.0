@@ -6,113 +6,61 @@ import org.springframework.web.client.RestClient;
 import com.devansh.indexing.dto.chroma.AddEmbeddingsRequest;
 import com.devansh.indexing.dto.chroma.CreateCollectionRequest;
 import com.devansh.indexing.dto.chroma.CreateCollectionResponse;
+import com.devansh.indexing.dto.chroma.DeleteRecordsRequest;
 import com.devansh.indexing.properties.ChromaProperties;
 import com.devansh.indexing.util.ChromaConstants;
 
+/** Thin client for the Chroma v2 REST API. */
 @Component
 public class ChromaClient {
 
-    private final RestClient restClient;
+    private static final String COLLECTIONS =
+            "/api/v2/tenants/{tenant}/databases/{database}/collections";
 
-    private final ChromaProperties properties;
+    private final RestClient restClient;
 
     public ChromaClient(
             RestClient.Builder builder,
             ChromaProperties properties
     ) {
-
-        this.properties = properties;
-
-        this.restClient =
-                builder
-                        .baseUrl(
-                                "http://"
-                                        + properties.getHost()
-                                        + ":"
-                                        + properties.getPort()
-                        )
-                        .build();
-
+        this.restClient = builder
+                .baseUrl("http://" + properties.getHost() + ":" + properties.getPort())
+                .build();
     }
 
-    public CreateCollectionResponse createCollection(String collectionName) {
-
-        CreateCollectionRequest request =
-                new CreateCollectionRequest(
-                        collectionName,
-                        true
-                );
-
+    /** Gets the collection, creating it with cosine distance if missing. */
+    public CreateCollectionResponse getOrCreateCollection(String collectionName) {
         return restClient.post()
-
-                .uri(
-                        "/api/v2/tenants/{tenant}/databases/{database}/collections",
+                .uri(COLLECTIONS,
                         ChromaConstants.DEFAULT_TENANT,
-                        ChromaConstants.DEFAULT_DATABASE
-                )
-
-                .body(request)
-
+                        ChromaConstants.DEFAULT_DATABASE)
+                .body(CreateCollectionRequest.cosine(collectionName))
                 .retrieve()
-
                 .body(CreateCollectionResponse.class);
-
     }
 
-        public void add(
-                String collectionId,
-                AddEmbeddingsRequest request
-        ) {
-
+    /** Inserts records, replacing any with the same id. */
+    public void upsert(String collectionId, AddEmbeddingsRequest request) {
         restClient.post()
-
-                .uri(
-                        "/api/v2/tenants/{tenant}/databases/{database}/collections/{collectionId}/add",
+                .uri(COLLECTIONS + "/{collectionId}/upsert",
                         ChromaConstants.DEFAULT_TENANT,
                         ChromaConstants.DEFAULT_DATABASE,
-                        collectionId
-                )
-
+                        collectionId)
                 .body(request)
-
                 .retrieve()
-
                 .toBodilessEntity();
+    }
 
-        }
-
-        public Integer count(String collectionId) {
-
-        return restClient.get()
-
-                .uri(
-                        "/api/v2/tenants/{tenant}/databases/{database}/collections/{collectionId}/count",
+    /** Deletes every record whose metadata matches the where filter. */
+    public void delete(String collectionId, DeleteRecordsRequest request) {
+        restClient.post()
+                .uri(COLLECTIONS + "/{collectionId}/delete",
                         ChromaConstants.DEFAULT_TENANT,
                         ChromaConstants.DEFAULT_DATABASE,
-                        collectionId
-                )
-
+                        collectionId)
+                .body(request)
                 .retrieve()
-
-                .body(Integer.class);
-
-        }
-
-        public void deleteCollection(String collectionName) {
-
-        restClient.delete()
-
-                .uri(
-                        "/api/v2/tenants/{tenant}/databases/{database}/collections/{collectionName}",
-                        ChromaConstants.DEFAULT_TENANT,
-                        ChromaConstants.DEFAULT_DATABASE,
-                        collectionName
-                )
-
-                .retrieve()
-
                 .toBodilessEntity();
-
-        }
+    }
 
 }

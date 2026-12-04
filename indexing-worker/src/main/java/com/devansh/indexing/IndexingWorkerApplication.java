@@ -8,6 +8,7 @@ import com.devansh.indexing.properties.ChromaProperties;
 import com.devansh.indexing.properties.ChunkingProperties;
 import com.devansh.indexing.properties.GeminiProperties;
 import com.devansh.indexing.properties.GithubProperties;
+import com.devansh.indexing.properties.IndexingProperties;
 import com.devansh.indexing.properties.WorkspaceProperties;
 
 @SpringBootApplication
@@ -16,7 +17,8 @@ import com.devansh.indexing.properties.WorkspaceProperties;
 		GithubProperties.class,
 		ChunkingProperties.class,
 		ChromaProperties.class,
-		GeminiProperties.class
+		GeminiProperties.class,
+		IndexingProperties.class
 })
 public class IndexingWorkerApplication {
 

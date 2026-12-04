@@ -1,0 +1,11 @@
+{
+  "eventType": "INDEX_REQUESTED",
+  "repositoryId": "6f1c2d3e-4b5a-4c6d-8e7f-9a0b1c2d3e4f",
+  "userId": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+  "workspaceId": "aa11bb22-cc33-4d44-8e55-ff6677889900",
+  "repositoryUrl": "https://github.com/octo-org/octo-repo",
+  "owner": "octo-org",
+  "repositoryName": "octo-repo",
+  "defaultBranch": "main",
+  "generation": 2
+}

@@ -43,6 +43,13 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
                 HttpStatus.FORBIDDEN, ex.getMessage());
     }
 
+    @ExceptionHandler(RepositoryConflictException.class)
+    public ProblemDetail handleConflict(RepositoryConflictException ex) {
+
+        return ProblemDetail.forStatusAndDetail(
+                HttpStatus.CONFLICT, ex.getMessage());
+    }
+
     @ExceptionHandler(GithubApiException.class)
     public ProblemDetail handleGithubApi(GithubApiException ex) {
 

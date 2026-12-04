@@ -21,13 +21,20 @@ public class GeminiConfiguration {
     @Bean
     public GoogleAiEmbeddingModel embeddingModel() {
 
-        return GoogleAiEmbeddingModel.builder()
+        GoogleAiEmbeddingModel.GoogleAiEmbeddingModelBuilder builder =
+                GoogleAiEmbeddingModel.builder()
+                        .apiKey(properties.getApiKey())
+                        .modelName(properties.getEmbeddingModel());
 
-                .apiKey(properties.getApiKey())
+        // Questions are embedded as queries, code as documents (worker)
+        String taskType = properties.getQueryTaskType();
 
-                .modelName(properties.getEmbeddingModel())
+        if (taskType != null && !taskType.isBlank()) {
+            builder.taskType(
+                    GoogleAiEmbeddingModel.TaskType.valueOf(taskType.trim()));
+        }
 
-                .build();
+        return builder.build();
 
     }
 

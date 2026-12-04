@@ -7,12 +7,10 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
-import org.springframework.web.client.RestClientException;
 
 import com.devansh.indexing.chunking.ChunkingService;
 import com.devansh.indexing.embedding.EmbeddingService;
-import com.devansh.indexing.event.RepositoryImportedEvent;
-import com.devansh.indexing.exception.RepositoryDownloadException;
+import com.devansh.indexing.event.RepositoryEvent;
 import com.devansh.indexing.github.GithubDownloader;
 import com.devansh.indexing.model.IndexingContext;
 import com.devansh.indexing.model.IndexingStatus;
@@ -22,12 +20,17 @@ import com.devansh.indexing.util.ZipExtractor;
 import com.devansh.indexing.vectorstore.VectorStore;
 import com.devansh.indexing.workspace.RepositoryLayoutManager;
 import com.devansh.indexing.workspace.Workspace;
-import com.devansh.indexing.workspace.WorkspaceCleaner;
 import com.devansh.indexing.workspace.WorkspaceManager;
 
-import dev.langchain4j.exception.LangChain4jException;
-import dev.langchain4j.exception.RateLimitException;
-
+/**
+ * Runs the import pipeline: download, extract, parse, chunk, embed, store.
+ *
+ * <p>Safe to run more than once for the same event: the workspace directory
+ * is wiped before and after, chunk ids are deterministic, and the vector
+ * store replaces the workspace's vectors rather than appending. Failures are
+ * rethrown; the Kafka error handler retries them and, once retries run out,
+ * publishes FAILED and sends the event to the dead-letter topic.
+ */
 @Service
 public class RepositoryIndexingService {
 
@@ -38,159 +41,132 @@ public class RepositoryIndexingService {
     private final GithubDownloader githubDownloader;
     private final ZipExtractor zipExtractor;
     private final RepositoryLayoutManager repositoryLayoutManager;
-    private final WorkspaceCleaner workspaceCleaner;
     private final RepositoryParserService repositoryParserService;
     private final ChunkingService chunkingService;
     private final EmbeddingService embeddingService;
     private final VectorStore vectorStore;
-    private final IndexingStatusService indexingStatusService;
+    private final IndexingStatusService statusService;
 
     public RepositoryIndexingService(
             WorkspaceManager workspaceManager,
             GithubDownloader githubDownloader,
             ZipExtractor zipExtractor,
             RepositoryLayoutManager repositoryLayoutManager,
-            WorkspaceCleaner workspaceCleaner,
             RepositoryParserService repositoryParserService,
             ChunkingService chunkingService,
             EmbeddingService embeddingService,
             VectorStore vectorStore,
-            IndexingStatusService indexingStatusService
+            IndexingStatusService statusService
     ) {
         this.workspaceManager = workspaceManager;
         this.githubDownloader = githubDownloader;
         this.zipExtractor = zipExtractor;
         this.repositoryLayoutManager = repositoryLayoutManager;
-        this.workspaceCleaner = workspaceCleaner;
         this.repositoryParserService = repositoryParserService;
         this.chunkingService = chunkingService;
         this.embeddingService = embeddingService;
         this.vectorStore = vectorStore;
-        this.indexingStatusService = indexingStatusService;
+        this.statusService = statusService;
     }
 
-    public void indexRepository(
-            RepositoryImportedEvent event
-    ) {
+    public void indexRepository(RepositoryEvent event) {
 
-        UUID workspaceId =
-                        UUID.fromString(
-                                event.getWorkspaceId()
-                        );
+        UUID repositoryId = event.repositoryId();
+        UUID workspaceId = event.workspaceId();
 
-        UUID repositoryId = event.getRepositoryId();
+        if (statusService.isAlreadyIndexed(event)) {
+            log.info("Skipping repository {} generation {}: already indexed",
+                    repositoryId, event.generation());
+            return;
+        }
+
+        String runId = UUID.randomUUID().toString();
+
+        log.info("Indexing repository {} ({}/{}) generation {}, run {}",
+                repositoryId, event.owner(), event.repositoryName(),
+                event.generation(), runId);
 
         try {
-                indexingStatusService.updateStatus(
-                        repositoryId,
-                        IndexingStatus.INDEXING,
-                        "Preparing repository"
-                );
+            statusService.publish(event, IndexingStatus.INDEXING,
+                    "Downloading repository");
 
-                Workspace workspace =
-                        workspaceManager.createWorkspace(
-                                workspaceId
-                        );
+            Workspace workspace = workspaceManager.createCleanWorkspace(workspaceId);
 
-                githubDownloader.downloadRepository(
-                        workspace,
-                        event.getOwner(),
-                        event.getRepositoryName(),
-                        event.getDefaultBranch()
-                );
+            Path zipPath = githubDownloader.downloadRepository(
+                    workspace,
+                    event.owner(),
+                    event.repositoryName(),
+                    event.defaultBranch()
+            );
 
-                log.info("Repository downloaded: {}", event.getRepositoryUrl());
+            Path extractedDirectory = zipExtractor.extract(workspace, zipPath);
 
-                Path zipPath = workspace.getRootPath().resolve("repository.zip");
-                Path extractedDirectory = zipExtractor.extract(workspace, zipPath);
+            repositoryLayoutManager.normalizeRepository(workspace, extractedDirectory);
 
-                log.debug("Repository extracted: {}", repositoryId);
+            statusService.publish(event, IndexingStatus.INDEXING,
+                    "Parsing repository");
 
-                repositoryLayoutManager.normalizeRepository(
-                        workspace,
-                        extractedDirectory
-                );
+            List<SourceDocument> documents =
+                    repositoryParserService.parseRepository(workspace);
 
-                workspaceCleaner.delete(zipPath);
-                workspaceCleaner.delete(extractedDirectory);
+            IndexingContext context = IndexingContext.builder()
+                    .workspace(workspace)
+                    .documents(documents)
+                    .build();
 
-                indexingStatusService.updateStatus(
-                        repositoryId,
-                        IndexingStatus.INDEXING,
-                        "Parsing repository"
-                );
+            context = chunkingService.chunkDocuments(context);
 
+            log.info("Repository {}: {} files, {} chunks",
+                    repositoryId, documents.size(), context.getChunks().size());
 
-                List<SourceDocument> documents =
-                repositoryParserService.parseRepository(workspace);
+            statusService.publish(event, IndexingStatus.INDEXING,
+                    "Generating embeddings for " + context.getChunks().size()
+                            + " chunks");
 
-                log.info("Repository parsed: {} documents", documents.size());
+            context = embeddingService.generateEmbeddings(context);
 
-                IndexingContext context = IndexingContext.builder()
-                        .workspace(workspace)
-                        .documents(documents)
-                        .build();
+            statusService.publish(event, IndexingStatus.INDEXING,
+                    "Storing vectors");
 
-                context = chunkingService.chunkDocuments(context);
+            vectorStore.replaceWorkspace(workspaceId, runId, context.getChunks());
 
-                log.info("Chunks created: {}", context.getChunks().size());
+            statusService.publish(event, IndexingStatus.READY,
+                    "Indexed " + documents.size() + " files");
 
-                context = embeddingService.generateEmbeddings(context);
+            log.info("Repository {} indexed", repositoryId);
 
-                indexingStatusService.updateStatus(
-                        repositoryId,
-                        IndexingStatus.INDEXING,
-                        "Storing vectors"
-                );
+        } catch (RuntimeException e) {
+            log.warn("Indexing attempt failed for repository {}: {}",
+                    repositoryId, e.toString());
+            throw e;
 
-                log.info("Embedding generation completed");
-
-                vectorStore.store(context.getChunks());
-
-                log.info("Chunks stored in ChromaDB for repository {}", repositoryId);
-                indexingStatusService.updateStatus(
-                        repositoryId,
-                        IndexingStatus.READY,
-                        "Indexing completed"
-                );
-        } catch (Exception e) {
-                log.error("Indexing failed for repository {}", repositoryId, e);
-
-                indexingStatusService.updateStatus(
-                        repositoryId,
-                        IndexingStatus.FAILED,
-                        failureReason(e)
-                );
-
-                throw e;
+        } finally {
+            deleteWorkspaceQuietly(workspaceId);
         }
     }
 
     /**
-     * A message safe to show users: known failures keep their message,
-     * anything else gets a generic one so internal details (file paths,
-     * stack traces) stay in the logs.
+     * Removes everything the worker holds for a deleted repository. Safe to
+     * repeat: deleting what is already gone is a no-op.
      */
-    private static String failureReason(Exception e) {
+    public void deleteRepository(RepositoryEvent event) {
 
-        if (e instanceof RepositoryDownloadException) {
-            return "Indexing failed: " + e.getMessage();
+        vectorStore.deleteWorkspace(event.workspaceId());
+
+        deleteWorkspaceQuietly(event.workspaceId());
+
+        statusService.forget(event.repositoryId());
+
+        log.info("Deleted vectors and files of repository {}", event.repositoryId());
+    }
+
+    private void deleteWorkspaceQuietly(UUID workspaceId) {
+        try {
+            workspaceManager.deleteWorkspace(workspaceId);
+        } catch (RuntimeException e) {
+            // Disk cleanup must not turn a finished job into a failure
+            log.warn("Could not delete workspace {}: {}", workspaceId, e.toString());
         }
-
-        if (e instanceof RateLimitException) {
-            return "Indexing failed: the embedding service rate limit was "
-                    + "exceeded. Try again later.";
-        }
-
-        if (e instanceof LangChain4jException) {
-            return "Indexing failed: the embedding service returned an error.";
-        }
-
-        if (e instanceof RestClientException) {
-            return "Indexing failed: the vector store could not be reached.";
-        }
-
-        return "Indexing failed due to an internal error.";
     }
 
 }

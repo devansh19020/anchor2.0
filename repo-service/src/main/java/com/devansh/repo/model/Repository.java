@@ -1,10 +1,22 @@
 package com.devansh.repo.model;
 
-import jakarta.persistence.*;
-
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.UUID;
 
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.PrePersist;
+import jakarta.persistence.Table;
+
+/**
+ * An imported GitHub repository. Schema: db/migration (Flyway).
+ */
 @Entity
 @Table(name = "repositories")
 public class Repository {
@@ -22,12 +34,17 @@ public class Repository {
     @Column(nullable = false)
     private String repositoryUrl;
 
+    /** Lowercase owner/name; unique per user. */
+    @Column(nullable = false)
+    private String repositoryKey;
+
     @Column(nullable = false)
     private String owner;
 
     @Column(nullable = false)
     private String repositoryName;
 
+    @Column(length = 1000)
     private String description;
 
     private String defaultBranch;
@@ -38,9 +55,19 @@ public class Repository {
 
     @Column(nullable = false)
     private LocalDateTime createdAt;
-    
+
+    @Enumerated(EnumType.STRING)
     @Column(nullable = false)
-    private String indexingStatus;
+    private IndexingStatus indexingStatus;
+
+    @Column(length = 1000)
+    private String statusMessage;
+
+    private Instant statusUpdatedAt;
+
+    /** Increases on every re-index; see IndexingStatusEvent. */
+    @Column(nullable = false)
+    private long indexGeneration;
 
     @PrePersist
     protected void onCreate() {
@@ -48,6 +75,13 @@ public class Repository {
     }
 
     public Repository() {
+    }
+
+    /** Sets a new status reported by this service (not by the worker). */
+    public void markStatus(IndexingStatus status, String message) {
+        this.indexingStatus = status;
+        this.statusMessage = message;
+        this.statusUpdatedAt = Instant.now();
     }
 
     public UUID getId() {
@@ -62,12 +96,28 @@ public class Repository {
         this.userId = userId;
     }
 
+    public UUID getWorkspaceId() {
+        return workspaceId;
+    }
+
+    public void setWorkspaceId(UUID workspaceId) {
+        this.workspaceId = workspaceId;
+    }
+
     public String getRepositoryUrl() {
         return repositoryUrl;
     }
 
     public void setRepositoryUrl(String repositoryUrl) {
         this.repositoryUrl = repositoryUrl;
+    }
+
+    public String getRepositoryKey() {
+        return repositoryKey;
+    }
+
+    public void setRepositoryKey(String repositoryKey) {
+        this.repositoryKey = repositoryKey;
     }
 
     public String getOwner() {
@@ -122,19 +172,23 @@ public class Repository {
         return createdAt;
     }
 
-    public String getIndexingStatus() {
+    public IndexingStatus getIndexingStatus() {
         return indexingStatus;
     }
 
-    public void setIndexingStatus(String indexingStatus) {
-        this.indexingStatus = indexingStatus;
+    public String getStatusMessage() {
+        return statusMessage;
     }
 
-    public UUID getWorkspaceId() {
-        return workspaceId;
+    public Instant getStatusUpdatedAt() {
+        return statusUpdatedAt;
     }
 
-    public void setWorkspaceId(UUID workspaceId) {
-        this.workspaceId = workspaceId;
+    public long getIndexGeneration() {
+        return indexGeneration;
+    }
+
+    public void setIndexGeneration(long indexGeneration) {
+        this.indexGeneration = indexGeneration;
     }
 }

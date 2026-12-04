@@ -12,6 +12,7 @@ import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
+import com.devansh.indexing.exception.NonRetryableIndexingException;
 import com.devansh.indexing.exception.RepositoryDownloadException;
 import com.devansh.indexing.properties.GithubProperties;
 import com.devansh.indexing.workspace.Workspace;
@@ -111,14 +112,22 @@ public class GithubDownloader {
                 })
                 .exchange((request, response) -> {
 
+                    int status = response.getStatusCode().value();
+
+                    if (status == 404 || status == 410 || status == 451) {
+                        // Retrying cannot help: the repository or branch is
+                        // gone, or GitHub blocks it
+                        throw new NonRetryableIndexingException(
+                                "GitHub repository " + owner + "/" + repository
+                                        + " or its branch is no longer available"
+                        );
+                    }
+
                     if (response.getStatusCode().isError()) {
+                        // Rate limits (403/429) and GitHub outages are worth retrying
                         throw new RepositoryDownloadException(
-                                "Failed to download GitHub repository: "
-                                        + owner
-                                        + "/"
-                                        + repository
-                                        + " - "
-                                        + response.getStatusCode()
+                                "GitHub returned " + status + " for "
+                                        + owner + "/" + repository
                         );
                     }
 
@@ -151,7 +160,7 @@ public class GithubDownloader {
             total += read;
 
             if (total > MAX_DOWNLOAD_BYTES) {
-                throw new RepositoryDownloadException(
+                throw new NonRetryableIndexingException(
                         "Repository archive exceeds the "
                                 + (MAX_DOWNLOAD_BYTES / (1024 * 1024))
                                 + " MB limit"

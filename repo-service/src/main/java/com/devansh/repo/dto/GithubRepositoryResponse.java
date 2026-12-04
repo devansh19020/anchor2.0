@@ -6,6 +6,7 @@ public class GithubRepositoryResponse {
 
     private String name;
 
+    @JsonProperty("full_name")
     private String fullName;
 
     private String description;

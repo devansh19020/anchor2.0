@@ -56,7 +56,8 @@ public class RagChatService {
         List<String> sources =
                 chunks.stream()
 
-                        .map(RetrievedChunk::getFileName)
+                        // path:Lstart-end, so each source points at exact lines
+                        .map(RetrievedChunk::location)
 
                         .distinct()
 

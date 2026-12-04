@@ -1,28 +1,24 @@
 package com.devansh.indexing.dto.chroma;
 
-public class CreateCollectionRequest {
+import java.util.Map;
 
-    private String name;
-    private boolean get_or_create;
+import com.fasterxml.jackson.annotation.JsonProperty;
 
-    // Default constructor (highly recommended for JSON deserialization in Spring/Jackson)
-    public CreateCollectionRequest() {
-    }
+/**
+ * Body of Chroma's create-collection call. The configuration selects the
+ * HNSW distance function; ANCHOR uses cosine.
+ */
+public record CreateCollectionRequest(
+        String name,
+        @JsonProperty("get_or_create") boolean getOrCreate,
+        Map<String, Object> configuration
+) {
 
-    // All-args constructor (replaces @AllArgsConstructor)
-    public CreateCollectionRequest(String name, boolean get_or_create) {
-        this.name = name;
-        this.get_or_create = get_or_create;
-    }
-
-    // --- Getters ---
-
-    public String getName() {
-        return name;
-    }
-
-    // Note: Lombok generates 'is' for primitive boolean getters
-    public boolean isGet_or_create() {
-        return get_or_create;
+    public static CreateCollectionRequest cosine(String name) {
+        return new CreateCollectionRequest(
+                name,
+                true,
+                Map.of("hnsw", Map.of("space", "cosine"))
+        );
     }
 }

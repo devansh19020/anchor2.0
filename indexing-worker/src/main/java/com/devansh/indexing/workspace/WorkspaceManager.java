@@ -15,24 +15,27 @@ import com.devansh.indexing.properties.WorkspaceProperties;
 public class WorkspaceManager {
 
     private final WorkspaceProperties workspaceProperties;
+    private final WorkspaceCleaner workspaceCleaner;
 
     public WorkspaceManager(
-            WorkspaceProperties workspaceProperties
+            WorkspaceProperties workspaceProperties,
+            WorkspaceCleaner workspaceCleaner
     ) {
         this.workspaceProperties = workspaceProperties;
+        this.workspaceCleaner = workspaceCleaner;
     }
 
-    public Workspace createWorkspace(UUID workspaceId) {
+    /**
+     * Creates an empty workspace directory. Files left by an earlier run that
+     * crashed are removed first, otherwise moving the extracted repository
+     * into source/ would fail on every retry.
+     */
+    public Workspace createCleanWorkspace(UUID workspaceId) {
+
+        Path workspacePath = pathOf(workspaceId);
 
         try {
-
-            Path rootDirectory =
-                    Path.of(workspaceProperties.getRootDirectory());
-
-            Files.createDirectories(rootDirectory);
-
-            Path workspacePath =
-                    rootDirectory.resolve(workspaceId.toString());
+            workspaceCleaner.delete(workspacePath);
 
             Files.createDirectories(workspacePath);
 
@@ -43,13 +46,20 @@ public class WorkspaceManager {
                     .createdAt(Instant.now())
                     .build();
 
-        } catch (IOException ex) {
-
+        } catch (IOException | RuntimeException ex) {
             throw new WorkspaceCreationException(
-                    "Failed to create workspace.",
-                    ex
-            );
+                    "Failed to create workspace.", ex);
         }
+    }
+
+    /** Removes the workspace directory and everything in it, if present. */
+    public void deleteWorkspace(UUID workspaceId) {
+        workspaceCleaner.delete(pathOf(workspaceId));
+    }
+
+    private Path pathOf(UUID workspaceId) {
+        return Path.of(workspaceProperties.getRootDirectory())
+                .resolve(workspaceId.toString());
     }
 
 }

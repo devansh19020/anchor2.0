@@ -38,6 +38,10 @@ public class EmbeddingService {
 
         List<CodeChunk> chunks = context.getChunks();
 
+        if (chunks.isEmpty()) {
+            return context;
+        }
+
         for (CodeChunk chunk : chunks) {
             chunk.setEmbeddingContent(contentBuilder.build(chunk));
         }

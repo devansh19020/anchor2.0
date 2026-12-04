@@ -5,9 +5,7 @@ import org.springframework.context.annotation.Configuration;
 
 import com.devansh.indexing.properties.GeminiProperties;
 
-import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.model.googleai.GoogleAiEmbeddingModel;
-import dev.langchain4j.model.googleai.GoogleAiGeminiChatModel;
 
 @Configuration
 public class GeminiConfiguration {
@@ -21,29 +19,21 @@ public class GeminiConfiguration {
     @Bean
     public GoogleAiEmbeddingModel embeddingModel() {
 
-        return GoogleAiEmbeddingModel.builder()
+        GoogleAiEmbeddingModel.GoogleAiEmbeddingModelBuilder builder =
+                GoogleAiEmbeddingModel.builder()
+                        .apiKey(properties.getApiKey())
+                        .modelName(properties.getEmbeddingModel());
 
-                .apiKey(properties.getApiKey())
+        // Documents and queries use asymmetric task types, so a question
+        // and the code that answers it land close together
+        String taskType = properties.getDocumentTaskType();
 
-                .modelName(properties.getEmbeddingModel())
+        if (taskType != null && !taskType.isBlank()) {
+            builder.taskType(
+                    GoogleAiEmbeddingModel.TaskType.valueOf(taskType.trim()));
+        }
 
-                .build();
-
-    }
-
-    @Bean
-    public ChatModel chatModel() {
-
-        return GoogleAiGeminiChatModel.builder()
-
-                .apiKey(properties.getApiKey())
-
-                .modelName(properties.getChatModel())
-
-                .temperature(0.1)
-
-                .build();
-
+        return builder.build();
     }
 
 }

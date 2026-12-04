@@ -45,6 +45,17 @@ public class SourceFile {
         return relativePath;
     }
 
+    /**
+     * Repository-relative path with forward slashes on every OS,
+     * e.g. src/main/java/App.java. This is the path stored in vector metadata.
+     */
+    public String getPath() {
+        if (relativePath == null) {
+            return fileName;
+        }
+        return relativePath.toString().replace('\\', '/');
+    }
+
     public Language getLanguage() {
         return language;
     }

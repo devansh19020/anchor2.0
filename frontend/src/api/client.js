@@ -64,8 +64,12 @@ export async function apiRequest(endpoint, options = {}) {
     }
 
     if (!response.ok) {
+      // The gateway's rate limiter answers 429 with an empty body
+      const rateLimitMessage =
+        response.status === 429 ? 'Too many requests. Please wait a moment and try again.' : null;
       const errorMessage =
         (responseData && responseData.detail) ||
+        rateLimitMessage ||
         (responseData && responseData.message) ||
         (responseData && responseData.error) ||
         `Request failed with status ${response.status}`;

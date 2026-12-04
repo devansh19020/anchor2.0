@@ -28,53 +28,45 @@ public class QueryResultMapper {
 
         for (int i = 0; i < documents.size(); i++) {
 
-            Map<String, Object> metadata = metadatas.get(i);
+            Map<String, Object> metadata =
+                    metadatas.get(i) == null ? Map.of() : metadatas.get(i);
 
-            RetrievedChunk chunk =
-                    RetrievedChunk.builder()
-                            .content(documents.get(i))
-                            .score(Math.round(distanceToSimilarity(distances.get(i)) * 1000) / 1000.0)
-                            .workspaceId(
-                                    asString(metadata.get("workspaceId"))
-                            )
-                            .chunkId(
-                                    asString(metadata.get("chunkId"))
-                            )
-                            .fileName(
-                                    asString(metadata.get("fileName"))
-                            )
-                            .packageName(
-                                    asString(metadata.get("packageName"))
-                            )
-                            .className(
-                                    asString(metadata.get("className"))
-                            )
-                            .language(
-                                    asString(metadata.get("language"))
-                            )
-                            .chunkIndex(
-                                    asInteger(metadata.get("chunkIndex"))
-                            )
-                            .build();
+            String path = asString(metadata.get("path"));
 
-            results.add(chunk);
-
+            results.add(new RetrievedChunk(
+                    documents.get(i),
+                    round(similarity(distances.get(i))),
+                    asString(metadata.get("workspaceId")),
+                    asString(metadata.get("chunkId")),
+                    path != null ? path : asString(metadata.get("fileName")),
+                    asInteger(metadata.get("startLine")),
+                    asInteger(metadata.get("endLine")),
+                    asString(metadata.get("symbol")),
+                    asString(metadata.get("language")),
+                    asString(metadata.get("packageName"))
+            ));
         }
 
         return results;
-
     }
 
-    private String asString(Object value) {
-
-        return value == null
-                ? null
-                : value.toString();
-
+    /**
+     * The collection uses cosine distance (1 - cosine similarity), so this
+     * gives cosine similarity back: 1 is a perfect match, 0 unrelated.
+     */
+    static double similarity(Double distance) {
+        return distance == null ? 0 : 1.0 - distance;
     }
 
-    private Integer asInteger(Object value) {
+    private static double round(double value) {
+        return Math.round(value * 1000) / 1000.0;
+    }
 
+    private static String asString(Object value) {
+        return value == null ? null : value.toString();
+    }
+
+    private static Integer asInteger(Object value) {
         if (value == null) {
             return null;
         }
@@ -83,16 +75,11 @@ public class QueryResultMapper {
             return number.intValue();
         }
 
-        return Integer.parseInt(value.toString());
-
-    }
-
-    private double distanceToSimilarity(
-            double distance
-    ) {
-
-        return 1.0 / (1.0 + distance);
-
+        try {
+            return Integer.parseInt(value.toString());
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
 }

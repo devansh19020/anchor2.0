@@ -2,6 +2,7 @@ package com.devansh.gateway.security;
 
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.cloud.gateway.filter.GlobalFilter;
+import org.springframework.core.Ordered;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
@@ -10,7 +11,7 @@ import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
 
 @Component
-public class JwtAuthenticationFilter implements GlobalFilter {
+public class JwtAuthenticationFilter implements GlobalFilter, Ordered {
 
     private final JwtService jwtService;
 
@@ -77,6 +78,16 @@ public class JwtAuthenticationFilter implements GlobalFilter {
         .build();
 
         return chain.filter(modifiedExchange);
+    }
+
+    /**
+     * Runs before route filters (which are ordered 1..n), so the rate
+     * limiter's key resolver sees the verified X-User-Id and unauthenticated
+     * requests are rejected without using up anyone's tokens.
+     */
+    @Override
+    public int getOrder() {
+        return -1;
     }
 
     private boolean isPublicEndpoint(String path) {

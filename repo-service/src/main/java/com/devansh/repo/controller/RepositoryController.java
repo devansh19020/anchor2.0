@@ -5,6 +5,7 @@ import java.util.UUID;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -75,6 +76,25 @@ public class RepositoryController {
 
         return ResponseEntity.ok(response);
         }
+
+    @PostMapping("/{repositoryId}/reindex")
+    public ResponseEntity<RepositoryResponse> reindex(
+            @PathVariable UUID repositoryId,
+            @RequestHeader("X-User-Id") UUID userId) {
+
+        return ResponseEntity.accepted()
+                .body(repositoryService.reindex(userId, repositoryId));
+    }
+
+    @DeleteMapping("/{repositoryId}")
+    public ResponseEntity<Void> delete(
+            @PathVariable UUID repositoryId,
+            @RequestHeader("X-User-Id") UUID userId) {
+
+        repositoryService.delete(userId, repositoryId);
+
+        return ResponseEntity.noContent().build();
+    }
 
         @GetMapping("/workspaces/{workspaceId}/access")
         public ResponseEntity<Boolean> checkWorkspaceAccess(
